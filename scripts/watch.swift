@@ -75,12 +75,17 @@ func stopStandaloneT3Serve() {
     let (_, out) = runCapture("/usr/bin/pgrep", ["-f", "--", pattern])
     let pids = out.split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
     guard !pids.isEmpty else { return }
+    log("stopping standalone t3 serve (pids: \(pids.map(String.init).joined(separator: ", ")))")
     for pid in pids { kill(pid, SIGTERM) }
-    for _ in 0..<20 {
+    for _ in 0..<50 {
         let (st, _) = runCapture("/usr/bin/pgrep", ["-fq", "--", pattern])
-        if st != 0 { return }
+        if st != 0 {
+            log("standalone t3 serve exited cleanly")
+            return
+        }
         Thread.sleep(forTimeInterval: 0.1)
     }
+    log("standalone t3 serve did not exit in 5s; sending SIGKILL")
     for pid in pids { kill(pid, SIGKILL) }
 }
 
@@ -141,7 +146,8 @@ final class Watcher: NSObject {
         queue.async { [weak self] in
             guard let self else { return }
             if hasDebugPortArg(pid: app.processIdentifier) {
-                log("T3 Code launched with port \(port) (pid \(app.processIdentifier)); ensuring injector")
+                log("T3 Code launched with port \(port) (pid \(app.processIdentifier)); clearing standalone t3 serve and ensuring injector")
+                stopStandaloneT3Serve()
                 startInjector()
                 return
             }
