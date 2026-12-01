@@ -115,16 +115,18 @@ html[data-t3p-open] .t3p-sb[data-on] { display: block; }
 }
 /* two-line cards: project, device and agent on the first line; title and status on the second */
 html[data-t3p-open] [data-t3p-part="card"] {
-  height: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
-  column-gap: 6px; row-gap: 4px; align-items: center;
+  height: auto; display: grid; grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+  column-gap: 0; row-gap: 4px; align-items: center;
 }
 html[data-t3p-open] [data-t3p-part="card"] > :nth-child(1) { display: contents; }
-/* first row's children: project icon (monogram or image), project name, status slot */
-html[data-t3p-open] [data-t3p-part="card"] > :nth-child(1) > :first-child { grid-area: 1 / 1; }
-html[data-t3p-open] [data-t3p-part="card"] > :nth-child(1) > :not(:first-child):not(:last-child) { grid-area: 1 / 2; min-width: 0; }
-html[data-t3p-open] [data-t3p-part="card"] > :nth-child(1) > :last-child { grid-area: 2 / 3; margin-left: 0; }
-html[data-t3p-open] [data-t3p-part="card"] > :nth-child(2) { grid-area: 2 / 1 / 3 / 3; margin-top: 0; }
-html[data-t3p-open] [data-t3p-part="card"] > :nth-child(3) { grid-area: 1 / 3; margin-top: 0; justify-self: end; }
+/* first row's children: optional draft/project icons & pin button (cols 1-3), project name (col 4), status slot (row 2 col 5) */
+html[data-t3p-open] [data-t3p-part="card"] > :nth-child(1) > :first-child { grid-area: 1 / 1; margin-right: 6px; }
+html[data-t3p-open] [data-t3p-part="card"] > :nth-child(1) > :nth-child(2):not(:nth-last-child(2)):not(:last-child) { grid-area: 1 / 2; margin-right: 6px; }
+html[data-t3p-open] [data-t3p-part="card"] > :nth-child(1) > :nth-child(3):not(:nth-last-child(2)):not(:last-child) { grid-area: 1 / 3; margin-right: 6px; }
+html[data-t3p-open] [data-t3p-part="card"] > :nth-child(1) > :nth-last-child(2) { grid-area: 1 / 4; min-width: 0; margin-right: 6px; }
+html[data-t3p-open] [data-t3p-part="card"] > :nth-child(1) > :last-child { grid-area: 2 / 5; margin-left: 0; }
+html[data-t3p-open] [data-t3p-part="card"] > :nth-child(2) { grid-area: 2 / 1 / 3 / 5; margin-top: 0; margin-right: 6px; }
+html[data-t3p-open] [data-t3p-part="card"] > :nth-child(3) { grid-area: 1 / 5; margin-top: 0; justify-self: end; }
 
 #t3p-divider {
   display: none; position: fixed; left: 0; right: 0; z-index: 40;
@@ -397,6 +399,36 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
 #t3p-tel-pop .pq-ring .arc { fill: none; stroke: var(--t3p-pop-green); stroke-width: 2.3; stroke-linecap: round; }
 #t3p-tel-pop .pq-ring .arc[data-tone="warn"] { stroke: var(--t3p-pop-warn); }
 #t3p-tel-pop .pq-ring .arc[data-tone="danger"] { stroke: var(--t3p-pop-danger); }
+/* Open remote HTML previews & links in system browser (Chrome) */
+:has(> .t3p-ext-frame-btn) { position: relative !important; }
+.t3p-ext-frame-btn, .t3p-ext-panel-btn {
+  position: absolute; top: 8px; right: 10px; z-index: 30;
+  display: inline-flex; align-items: center; gap: 4px;
+  height: 26px; padding: 0 9px; border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--border, #d6d3c7) 85%, transparent);
+  background: color-mix(in srgb, var(--background, #faf9f5) 88%, transparent);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  color: var(--foreground, #141413); font-size: 11.5px; font-weight: 500;
+  cursor: pointer; opacity: 0.82; transition: opacity 120ms, border-color 120ms, color 120ms;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 10%);
+}
+.t3p-ext-frame-btn:hover, .t3p-ext-panel-btn:hover {
+  opacity: 1; border-color: var(--primary, #c6613f); color: var(--primary, #c6613f);
+}
+.t3p-ext-panel-btn { top: 44px; right: 14px; z-index: 45; }
+.t3p-ext-chip-btn {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+  margin-left: 3px; width: 20px; height: 20px; padding: 0; border-radius: 5px;
+  border: 1px solid transparent; background: transparent;
+  color: var(--muted-foreground, #73726c); cursor: pointer;
+  transition: color 120ms, background 120ms, border-color 120ms;
+}
+.t3p-ext-chip-btn:hover {
+  color: var(--primary, #c6613f); background: color-mix(in srgb, var(--primary, #c6613f) 10%, transparent);
+  border-color: color-mix(in srgb, var(--primary, #c6613f) 25%, transparent);
+}
+.t3p-ext-chip-btn[data-loading] { opacity: 0.45; pointer-events: none; }
+.t3p-ext-frame-btn svg, .t3p-ext-panel-btn svg, .t3p-ext-chip-btn svg { width: 13px; height: 13px; flex: none; }
 `;
 
   const ICON =
@@ -1395,7 +1427,7 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
       else if (child.querySelector('input[data-slot="input"]')) search = child;
       else if (child !== foot && !head) head = child;
     }
-    const nav = head?.querySelector('button[data-slot="tooltip-trigger"]:not([data-sidebar])')?.parentElement;
+    const nav = head?.querySelector('button[data-slot="tooltip-trigger"]:not([data-sidebar]), button[data-slot="button"]:not([data-sidebar])')?.parentElement;
     if (!head || !list || !search || !nav) return false;
     mark(wrap, "wrap");
     mark(head, "head");
@@ -1407,7 +1439,7 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
     if (threads) mark(threads, "threads");
     for (const card of list.querySelectorAll('[data-testid="sidebar-row-card"] > div')) {
       const rows = card.children;
-      if (rows.length === 3 && rows[0].children.length === 3) mark(card, "card");
+      if (rows.length === 3 && rows[0].children.length >= 3) mark(card, "card");
     }
     return true;
   }
@@ -1623,6 +1655,177 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
     for (const [key, el] of bars) if (!next.some((x) => x.key === key)) toggle(el, "data-on", false);
   }
 
+  const EXT_ICON =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>';
+
+  function isRemoteHtmlAssetUrl(raw) {
+    if (!raw || typeof raw !== "string") return false;
+    try {
+      const u = new URL(raw);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+      if (u.hostname !== "127.0.0.1" && u.hostname !== "localhost") return false;
+      if (!u.pathname.startsWith("/api/assets/")) return false;
+      return /\.html?$/i.test(decodeURIComponent(u.pathname));
+    } catch {
+      return false;
+    }
+  }
+
+  function cleanAssetUrl(raw) {
+    try {
+      const u = new URL(raw);
+      if (u.hash && /^#t3-theme=/.test(u.hash)) u.hash = "";
+      return u.toString();
+    } catch {
+      return raw;
+    }
+  }
+
+  function openInBrowser(rawUrl) {
+    const url = cleanAssetUrl(rawUrl);
+    if (!url) return;
+    if (typeof window.desktopBridge?.openExternal === "function") {
+      Promise.resolve(window.desktopBridge.openExternal(url)).catch(() => window.open(url, "_blank", "noopener"));
+    } else {
+      window.open(url, "_blank", "noopener");
+    }
+  }
+
+  function fileBasename(path) {
+    const clean = String(path || "").split(/[?#]/, 1)[0];
+    const parts = clean.split(/[\\/]/).filter(Boolean);
+    const last = parts[parts.length - 1] || "";
+    try {
+      return decodeURIComponent(last).toLowerCase();
+    } catch {
+      return last.toLowerCase();
+    }
+  }
+
+  function findLiveAssetUrl(targetName) {
+    const els = [...document.querySelectorAll('webview[src*="/api/assets/"], iframe[src*="/api/assets/"]')];
+    for (const el of els) {
+      const src = el.getAttribute("src") || "";
+      if (!isRemoteHtmlAssetUrl(src)) continue;
+      if (targetName && fileBasename(new URL(src).pathname) === targetName) return src;
+    }
+    return null;
+  }
+
+  function openHtmlLinkInBrowser(link, btnEl) {
+    const href = link.getAttribute("href") || "";
+    const targetName = fileBasename(href);
+    const existing = findLiveAssetUrl(targetName);
+    if (existing) {
+      openInBrowser(existing);
+      return;
+    }
+    const prevUrls = new Set(
+      [...document.querySelectorAll('webview[src*="/api/assets/"], iframe[src*="/api/assets/"]')]
+        .map((el) => el.getAttribute("src") || "")
+        .filter(Boolean)
+    );
+    btnEl.setAttribute("data-loading", "");
+    link.click();
+    const deadline = Date.now() + 6000;
+    const poll = () => {
+      const exact = findLiveAssetUrl(targetName);
+      if (exact) {
+        btnEl.removeAttribute("data-loading");
+        openInBrowser(exact);
+        return;
+      }
+      for (const el of document.querySelectorAll('webview[src*="/api/assets/"]')) {
+        const src = el.getAttribute("src") || "";
+        if (isRemoteHtmlAssetUrl(src) && !prevUrls.has(src)) {
+          btnEl.removeAttribute("data-loading");
+          openInBrowser(src);
+          return;
+        }
+      }
+      if (Date.now() < deadline) setTimeout(poll, 150);
+      else btnEl.removeAttribute("data-loading");
+    };
+    setTimeout(poll, 150);
+  }
+
+  function syncExternalHtml() {
+    // 1. Inline HTML preview iframes
+    for (const frame of document.querySelectorAll('iframe[src*="/api/assets/"]')) {
+      const src = frame.getAttribute("src") || "";
+      if (!isRemoteHtmlAssetUrl(src)) continue;
+      const host = frame.parentElement;
+      if (!host) continue;
+      let b = host.querySelector(":scope > .t3p-ext-frame-btn");
+      if (!b) {
+        b = document.createElement("button");
+        b.type = "button";
+        b.className = "t3p-ext-frame-btn";
+        b.setAttribute("data-t3p-ext", "frame");
+        b.title = "在本机浏览器（Chrome）中打开";
+        b.innerHTML = `${EXT_ICON}<span>浏览器打开</span>`;
+        b.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (b.dataset.t3pUrl) openInBrowser(b.dataset.t3pUrl);
+        });
+        host.appendChild(b);
+      }
+      if (b.dataset.t3pUrl !== src) b.dataset.t3pUrl = src;
+    }
+
+    // 2. Chat .html/.htm file links (remote or local paths)
+    for (const a of document.querySelectorAll('a[data-slot="context-chip"][href]')) {
+      const href = a.getAttribute("href") || "";
+      if (/^https?:\/\//i.test(href)) continue;
+      const cleanPath = href.split(/[?#]/, 1)[0];
+      if (!/\.html?$/i.test(cleanPath)) continue;
+      const next = a.nextElementSibling;
+      if (next && next.classList.contains("t3p-ext-chip-btn")) continue;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "t3p-ext-chip-btn";
+      b.setAttribute("data-t3p-ext", "chip");
+      b.title = "在本机浏览器（Chrome）中打开";
+      b.innerHTML = EXT_ICON;
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openHtmlLinkInBrowser(a, b);
+      });
+      a.insertAdjacentElement("afterend", b);
+    }
+
+    // 3. Preview panel webview (bottom/right browser panel showing a remote HTML asset)
+    const panel = document.querySelector("[data-preview-panel-mode]");
+    const visibleWebview = [...document.querySelectorAll('webview[src*="/api/assets/"]')].find((w) => {
+      if (!isRemoteHtmlAssetUrl(w.getAttribute("src") || "")) return false;
+      const r = w.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    if (panel && visibleWebview) {
+      const src = visibleWebview.getAttribute("src") || "";
+      let b = panel.querySelector(":scope > .t3p-ext-panel-btn");
+      if (!b) {
+        b = document.createElement("button");
+        b.type = "button";
+        b.className = "t3p-ext-panel-btn";
+        b.setAttribute("data-t3p-ext", "panel");
+        b.title = "在本机浏览器（Chrome）中打开当前预览";
+        b.innerHTML = `${EXT_ICON}<span>浏览器打开</span>`;
+        b.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (b.dataset.t3pUrl) openInBrowser(b.dataset.t3pUrl);
+        });
+        panel.appendChild(b);
+      }
+      if (b.dataset.t3pUrl !== src) b.dataset.t3pUrl = src;
+    } else {
+      for (const b of document.querySelectorAll(".t3p-ext-panel-btn")) b.remove();
+    }
+  }
+
   function sync() {
     if (!document.body) return;
     ensureStyle();
@@ -1633,6 +1836,7 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
       setAttr("data-t3p-open", null);
       syncBottomPanel();
       syncTelemetry();
+      syncExternalHtml();
       return;
     }
 
@@ -1654,6 +1858,7 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
     if (open) placeThreads();
     syncBottomPanel();
     syncTelemetry();
+    syncExternalHtml();
   }
 
   let queued = false;
@@ -1678,7 +1883,7 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["data-workspace-unavailable", "data-preview-panel-maximized", "data-state", "data-open"],
+      attributeFilter: ["data-workspace-unavailable", "data-preview-panel-maximized", "data-state", "data-open", "src"],
     });
     window.addEventListener("resize", schedule);
     mq.addEventListener("change", schedule);
@@ -1692,6 +1897,7 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
       mq.removeEventListener("change", schedule);
       [style, divider, bpDivider, btnWrap, telBar, telPop, telHostFallback].forEach((el) => el?.remove());
       for (const el of bars.values()) el.remove();
+      for (const el of document.querySelectorAll("[data-t3p-ext]")) el.remove();
       document.body?.removeAttribute("data-t3p-resizing");
       document.__t3portrait = false;
       document.__t3pCleanup = null;
