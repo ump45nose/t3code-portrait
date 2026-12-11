@@ -689,9 +689,27 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
             if (!turnItems && Array.isArray(v.turnItems)) turnItems = v.turnItems;
           } else if ("usageLimitSources" in v && Array.isArray(v.usageLimitSources) && !sources) {
             sources = v.usageLimitSources;
-          } else if (!providerInstanceId && "providerInstanceId" in v && "model" in v && typeof v.providerInstanceId === "string") {
-            providerInstanceId = v.providerInstanceId;
+          } else if (
+            !providerInstanceId &&
+            !Array.isArray(v) &&
+            "instanceId" in v &&
+            "model" in v &&
+            "options" in v &&
+            !("driver" in v) &&
+            typeof v.instanceId === "string"
+          ) {
+            providerInstanceId = v.instanceId;
             if (typeof v.model === "string") model = v.model;
+          } else if (
+            !providerInstanceId &&
+            "providerInstanceId" in v &&
+            typeof v.providerInstanceId === "string" &&
+            ("modelSelection" in v || "model" in v)
+          ) {
+            const sel = v.modelSelection && typeof v.modelSelection === "object" ? v.modelSelection : null;
+            providerInstanceId = (typeof sel?.instanceId === "string" && sel.instanceId) || v.providerInstanceId;
+            if (typeof sel?.model === "string") model = sel.model;
+            else if (typeof v.model === "string") model = v.model;
           }
         }
       }
