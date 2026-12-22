@@ -949,11 +949,20 @@ test("runtime: shortfall shrinks sidebar to floor 180px and updates placeThreads
   });
   try {
     await h.flushMicrotasks();
-    // desiredBpPx = 273, appliedDelta = 50 -> shortfall = 223 -> sidebarYield = 170 -> sidebarPx = 180
+    // Auto-open caps desired height to floor 220px when appliedDelta = 50 -> shortfall = 170 -> sidebarPx = 180
     assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "180px");
-    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-bp-px"), "273px");
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-bp-px"), "220px");
     // placeThreads() must reflect the yielded 180px sidebar height (viewport = 180 - 44 - 36 = 100px)
     assert.equal(h.ul.style.getPropertyValue("--t3p-list-h"), "100px");
+
+    // Dragging #t3p-bp-divider upward explicitly allows squeezing past floor 220px
+    const bpDivider = h.doc.querySelector("#t3p-bp-divider");
+    bpDivider.dispatchEvent({ type: "pointerdown", clientY: 830, button: 0 });
+    h.win.dispatchEvent({ type: "pointermove", clientY: 777, buttons: 1 }); // +53 -> 273
+    h.win.dispatchEvent({ type: "pointerup", buttons: 0 });
+    await h.flushMicrotasks();
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "180px");
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-bp-px"), "273px");
   } finally {
     h.cleanup();
   }
@@ -1099,9 +1108,9 @@ test("runtime: collapsing & expanding sidebar in extension mode recalculates --t
   });
   try {
     await h.flushMicrotasks();
-    // shortfall = 100 -> sidebarPx = 350 - 100 = 250px -> list-h = 250 - 44 - 36 = 170px
-    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "250px");
-    assert.equal(h.ul.style.getPropertyValue("--t3p-list-h"), "170px");
+    // Auto-open caps desired to floor 220px when appliedDelta = 173 -> shortfall = 47 -> sidebarPx = 350 - 47 = 303px -> list-h = 223px
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "303px");
+    assert.equal(h.ul.style.getPropertyValue("--t3p-list-h"), "223px");
 
     // Collapse top sidebar
     h.sidebar.setAttribute("data-state", "collapsed");
@@ -1115,8 +1124,8 @@ test("runtime: collapsing & expanding sidebar in extension mode recalculates --t
     h.sidebar.setAttribute("data-state", "expanded");
     h.triggerMutation();
     await h.flushMicrotasks();
-    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "250px");
-    assert.equal(h.ul.style.getPropertyValue("--t3p-list-h"), "170px");
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "303px");
+    assert.equal(h.ul.style.getPropertyValue("--t3p-list-h"), "223px");
     assert.deepEqual(calls, [273]);
   } finally {
     h.cleanup();
@@ -1330,17 +1339,17 @@ test("runtime: entering extension mode when sidebar is already collapsed uses ba
   });
   try {
     await h.flushMicrotasks();
-    // Collapsed: baseInsetH = 1000, 42% = 420px
+    // Collapsed: baseInsetH = 1000, requests 42% = 420px; with appliedDelta = 120, auto-open caps panel to floor 220px
     assert.deepEqual(calls, [420]);
     assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "0px");
-    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-bp-px"), "420px");
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-bp-px"), "220px");
 
-    // Expanding sidebar later uses recorded baseSidebarPx (350) - sidebarYield (170) = 180px
+    // Expanding sidebar later uses recorded baseSidebarPx (350) - shortfall (220 - 120 = 100) = 250px
     h.sidebar.setAttribute("data-state", "expanded");
     h.triggerMutation();
     await h.flushMicrotasks();
-    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "180px");
-    assert.equal(h.ul.style.getPropertyValue("--t3p-list-h"), "100px");
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "250px");
+    assert.equal(h.ul.style.getPropertyValue("--t3p-list-h"), "170px");
   } finally {
     h.cleanup();
   }
@@ -1594,13 +1603,13 @@ test("regression 2 (zoomFactor 0.8 / 1.0 / 1.2): CSS px <-> DIP conversion keeps
   }
 });
 
-test("regression 3 (top divider drag under shortfall): dragging down 10px moves 227px -> 237px without reverse jump", async () => {
+test("regression 3 (top divider drag under shortfall): dragging down 10px moves 280px -> 290px without reverse jump", async () => {
   const h = createHarness({
     width: 900,
     height: 1000,
     panelMode: "inline",
     bridge: async (extra, win) => {
-      // Only 150px available below -> desired 273 => shortfall 123 => sidebar yields 123: 350 -> 227px
+      // Only 150px available below -> auto-open caps to floor 220 => shortfall 70 => sidebar yields 70: 350 -> 280px
       const appliedDelta = Math.min(extra, 150);
       win.innerHeight = 1000 + appliedDelta;
       return { appliedDelta, availableBelow: 150, baseHeight: 1000, height: 1000 + appliedDelta };
@@ -1608,16 +1617,16 @@ test("regression 3 (top divider drag under shortfall): dragging down 10px moves 
   });
   try {
     await h.flushMicrotasks();
-    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "227px");
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "280px");
 
     const topDivider = h.doc.querySelector("#t3p-divider");
-    // Grab divider at shown position 227 and drag DOWN by 10px to 237
-    topDivider.dispatchEvent({ type: "pointerdown", clientY: 227, button: 0 });
-    h.win.dispatchEvent({ type: "pointermove", clientY: 237, buttons: 1 });
+    // Grab divider at shown position 280 and drag DOWN by 10px to 290
+    topDivider.dispatchEvent({ type: "pointerdown", clientY: 280, button: 0 });
+    h.win.dispatchEvent({ type: "pointermove", clientY: 290, buttons: 1 });
     h.win.dispatchEvent({ type: "pointerup", buttons: 0 });
 
-    // Base becomes 350 + 10 = 360 (36%), minus 123 yield => shown precisely 237px!
-    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "237px");
+    // Base becomes 350 + 10 = 360 (36%), minus 70 yield => shown precisely 290px!
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "290px");
     assert.equal(h.htmlEl.style.getPropertyValue("--t3p-h"), "36");
     assert.equal(JSON.parse(h.storage.get("t3portrait:v1")).h, 36);
 
@@ -1934,6 +1943,66 @@ test("anti-flash: closing holds closing-pad until window finishes shrinking so c
     assert.equal(h.htmlEl.style.getPropertyValue("--t3p-closing-pad"), "");
     resetDeferred.resolve({ appliedDelta: 0, availableBelow: 500, baseHeight: 1000, height: 1000 });
     await h.flushMicrotasks();
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("auto-open non-squeeze: fits panel into availableBelow (>= 220px) with 0px squeeze on sidebar and chat even when bpH=75", async () => {
+  const calls = [];
+  const h = createHarness({
+    width: 954,
+    height: 1299,
+    savedState: { on: true, h: 30, bpH: 75 },
+    panelMode: "sheet",
+    bridge: async (extra, win) => {
+      calls.push(extra);
+      const appliedDelta = Math.min(extra, 367);
+      win.innerHeight = 1299 + appliedDelta;
+      return { appliedDelta, availableBelow: 367, baseHeight: 1299, height: 1299 + appliedDelta };
+    },
+  });
+  try {
+    await h.flushMicrotasks();
+    // baseSidebarPx = round(1299 * 0.30) = 390, baseInsetH = 909, desiredBpPx = round(909 * 0.75) = 682
+    assert.deepEqual(calls, [682]);
+    assert.equal(h.win.innerHeight, 1666);
+    // Panel fits into 367px of newly extended space; sidebar (390px) and chat (909px) suffer 0px compression!
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "390px");
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-bp-px"), "367px");
+    const chatH =
+      h.win.innerHeight -
+      parseFloat(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px")) -
+      parseFloat(h.htmlEl.style.getPropertyValue("--t3p-bp-px"));
+    assert.equal(chatH, 909);
+
+    const bpDivider = h.doc.querySelector("#t3p-bp-divider");
+    // Dragging DOWN starts from shown height 367 (not 682): -50px -> 317px, shrinks window cleanly
+    bpDivider.dispatchEvent({ type: "pointerdown", clientY: 1299, button: 0 });
+    h.win.dispatchEvent({ type: "pointermove", clientY: 1349, buttons: 1 });
+    h.win.dispatchEvent({ type: "pointerup", buttons: 0 });
+    await h.flushMicrotasks();
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-bp-px"), "317px");
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "390px");
+    assert.equal(h.win.innerHeight, 1616);
+
+    // Dragging UP past availableBelow (317 -> 467) enables userSqueezed and takes 100px from top sidebar (390 -> 290)
+    bpDivider.dispatchEvent({ type: "pointerdown", clientY: 1299, button: 0 });
+    h.win.dispatchEvent({ type: "pointermove", clientY: 1149, buttons: 1 }); // +150 -> 467
+    h.win.dispatchEvent({ type: "pointerup", buttons: 0 });
+    await h.flushMicrotasks();
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-bp-px"), "467px");
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "290px");
+
+    // Closing & reopening resets userSqueezed so it again opens at 367px with 0px squeeze
+    h.sheetPopup.removeAttribute("data-open");
+    h.triggerMutation();
+    await h.flushMicrotasks();
+    h.sheetPopup.setAttribute("data-open", "");
+    h.triggerMutation();
+    await h.flushMicrotasks();
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "390px");
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-bp-px"), "367px");
   } finally {
     h.cleanup();
   }

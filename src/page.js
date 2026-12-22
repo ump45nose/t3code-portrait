@@ -61,6 +61,7 @@
     baseSidebarPx,
     sidebarExpanded,
     zoomFactor = 1,
+    allowSqueeze = true,
   }) {
     const zoom = normalizeZoomFactor(zoomFactor);
     const effectiveBaseH =
@@ -70,12 +71,16 @@
     const safeDesired = Math.max(0, Math.round(desiredBpPx));
     const exactApplied = Math.max(0, Number.isFinite(appliedDelta) ? appliedDelta / zoom : 0);
     const safeApplied = Math.max(0, Number.isFinite(appliedDelta) ? dipToCssPx(appliedDelta, zoom) : 0);
-    const shortfall = Math.max(0, safeDesired - safeApplied);
+    // On auto-open, fit inside the newly extended bottom space (floor MIN_BP_EXT_PX) instead of squeezing top/chat.
+    const effectiveDesired = allowSqueeze
+      ? safeDesired
+      : Math.min(safeDesired, Math.max(MIN_BP_EXT_PX, safeApplied));
+    const shortfall = Math.max(0, effectiveDesired - safeApplied);
     // When full extension succeeded, match the exact DIP->CSS expansion so subpixel zoom rounding never shifts chat height.
     const bpPx =
-      shortfall === 0 && exactApplied > 0 && Math.abs(exactApplied - safeDesired) <= 1 / zoom + 0.01
+      shortfall === 0 && exactApplied > 0 && Math.abs(exactApplied - effectiveDesired) <= 1 / zoom + 0.01
         ? Math.round(exactApplied * 1000) / 1000
-        : safeDesired;
+        : effectiveDesired;
 
     let sidebarYield = 0;
     let sidebarPx = 0;
@@ -89,7 +94,7 @@
 
     return {
       baseHeight: effectiveBaseH,
-      desiredBpPx: safeDesired,
+      desiredBpPx: effectiveDesired,
       appliedDelta: safeApplied,
       shortfall,
       sidebarYield,
@@ -640,6 +645,8 @@ html[data-t3p="top"][data-t3p-bp-closing] [data-slot="sidebar-inset"] {
     entrySidebarExpanded: false,
     desiredBpPx: 0,
     appliedDesiredBpPx: 0,
+    shownBpPx: 0,
+    userSqueezed: false,
     appliedDelta: 0,
     lastSentDip: null,
     lastSidebarExpanded: null,
@@ -719,7 +726,9 @@ html[data-t3p="top"][data-t3p-bp-closing] [data-slot="sidebar-inset"] {
       baseWinH: bpExt.baseWinH,
       baseSidebarPx: bpExt.baseSidebarPx,
       sidebarExpanded,
+      allowSqueeze: bpExt.userSqueezed,
     });
+    bpExt.shownBpPx = layout.bpPx;
     const root = html();
     const prevSidebarPx = root.style.getPropertyValue("--t3p-sidebar-px");
     // While waiting for the window to grow, keep sidebar at its pre-open px height so nothing jumps.
@@ -787,6 +796,8 @@ html[data-t3p="top"][data-t3p-bp-closing] [data-slot="sidebar-inset"] {
     bpExt.entrySidebarExpanded = false;
     bpExt.desiredBpPx = 0;
     bpExt.appliedDesiredBpPx = 0;
+    bpExt.shownBpPx = 0;
+    bpExt.userSqueezed = false;
     bpExt.appliedDelta = 0;
     bpExt.lastSentDip = null;
     bpExt.lastSidebarExpanded = null;
@@ -835,6 +846,11 @@ html[data-t3p="top"][data-t3p-bp-closing] [data-slot="sidebar-inset"] {
     const extraDip = cssPxToDip(nextPx, zoom);
     bpExt.desiredBpPx = nextPx;
     if (!force && bpExt.lastSentDip === extraDip) {
+      if (bpExt.userSqueezed && bpExt.shownBpPx !== nextPx) {
+        bpExt.appliedDesiredBpPx = nextPx;
+        applyBottomExtensionLayout({ relayoutThreads: true });
+        syncBottomPanelGeometry();
+      }
       return Promise.resolve(null);
     }
     const reqToken = ++bpExt.token;
@@ -1028,7 +1044,7 @@ html[data-t3p="top"][data-t3p-bp-closing] [data-slot="sidebar-inset"] {
       if (!panel) return;
       if (bpExt.active) {
         const startY = e.clientY;
-        const startDesiredBpPx = bpExt.desiredBpPx;
+        const startDesiredBpPx = bpExt.shownBpPx || bpExt.desiredBpPx;
         let dragMoved = false;
         const scheduleDragSync = () => {
           if (disposed || bpExt.dragRafId) return;
@@ -1049,6 +1065,7 @@ html[data-t3p="top"][data-t3p-bp-closing] [data-slot="sidebar-inset"] {
               bpExt.baseWinH,
               bpExt.baseInsetH,
             );
+            bpExt.userSqueezed = nextDesired > bpExt.appliedDelta + 1;
             bpExt.desiredBpPx = nextDesired;
             state.bpH = clampBpH((nextDesired / Math.max(1, bpExt.baseInsetH)) * 100);
             applyH();
@@ -1091,6 +1108,7 @@ html[data-t3p="top"][data-t3p-bp-closing] [data-slot="sidebar-inset"] {
       applyH();
       save();
       if (bpExt.active) {
+        bpExt.userSqueezed = false;
         const nextDesired = clampBpExtPx(
           (bpExt.baseInsetH * clampBpH(state.bpH)) / 100,
           bpExt.baseWinH,
