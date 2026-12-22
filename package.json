@@ -6,7 +6,8 @@
   "type": "module",
   "engines": { "node": ">=22.4" },
   "scripts": {
-    "check": "node --check src/injector.mjs && node --check src/page.js"
+    "check": "node --check src/injector.mjs && node --check src/page.js",
+    "test": "node --test"
   },
   "license": "MIT"
 }

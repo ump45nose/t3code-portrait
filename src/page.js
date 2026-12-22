@@ -15,6 +15,9 @@
   const MIN_BP_H = 20;
   const MAX_BP_H = 75;
   const DEFAULT_BP_H = 42;
+  const MIN_BP_EXT_PX = 220;
+  const MIN_SIDEBAR_EXT_PX = 180;
+  const MAX_BP_EXT_RATIO = 0.75;
   // T3 switches to its own mobile layout below Tailwind's md breakpoint.
   const MIN_WIDTH = 768;
 
@@ -32,6 +35,82 @@
   const html = () => document.documentElement;
   const clampH = (h) => Math.min(MAX_H, Math.max(MIN_H, Math.round(h)));
   const clampBpH = (h) => Math.min(MAX_BP_H, Math.max(MIN_BP_H, Math.round(h)));
+  const normalizeZoomFactor = (z) => (typeof z === "number" && Number.isFinite(z) && z > 0 ? z : 1);
+  const cssPxToDip = (cssPx, zoomFactor = 1) => Math.round(cssPx * normalizeZoomFactor(zoomFactor));
+  const dipToCssPx = (dip, zoomFactor = 1) => Math.round(dip / normalizeZoomFactor(zoomFactor));
+  const clampBpExtPx = (px, baseWinH, baseInsetH = baseWinH) => {
+    const winMaxPx = Math.round(baseWinH * MAX_BP_EXT_RATIO);
+    const insetMaxPx = Math.round((Math.max(1, baseInsetH) * MAX_BP_H) / 100);
+    const maxPx = Math.max(MIN_BP_EXT_PX, Math.min(winMaxPx, insetMaxPx));
+    return Math.min(maxPx, Math.max(MIN_BP_EXT_PX, Math.round(px)));
+  };
+
+  function computeInitialBottomExtMetrics({ baseWinH, sidebarHPercent, bpHPercent, sidebarExpanded }) {
+    const safeBaseWinH = Math.max(1, Math.round(baseWinH));
+    const baseSidebarPx = Math.round((safeBaseWinH * clampH(sidebarHPercent)) / 100);
+    const baseInsetH = Math.max(1, safeBaseWinH - (sidebarExpanded ? baseSidebarPx : 0));
+    const desiredBpPx = clampBpExtPx((baseInsetH * clampBpH(bpHPercent)) / 100, safeBaseWinH, baseInsetH);
+    return { baseWinH: safeBaseWinH, baseSidebarPx, baseInsetH, desiredBpPx };
+  }
+
+  function computeBottomExtensionLayout({
+    desiredBpPx,
+    appliedDelta,
+    baseHeight,
+    baseWinH,
+    baseSidebarPx,
+    sidebarExpanded,
+    zoomFactor = 1,
+  }) {
+    const zoom = normalizeZoomFactor(zoomFactor);
+    const effectiveBaseH =
+      Number.isFinite(baseHeight) && baseHeight > 0
+        ? dipToCssPx(baseHeight, zoom)
+        : Math.max(1, Math.round(baseWinH || 0));
+    const safeDesired = Math.max(0, Math.round(desiredBpPx));
+    const exactApplied = Math.max(0, Number.isFinite(appliedDelta) ? appliedDelta / zoom : 0);
+    const safeApplied = Math.max(0, Number.isFinite(appliedDelta) ? dipToCssPx(appliedDelta, zoom) : 0);
+    const shortfall = Math.max(0, safeDesired - safeApplied);
+    // When full extension succeeded, match the exact DIP->CSS expansion so subpixel zoom rounding never shifts chat height.
+    const bpPx =
+      shortfall === 0 && exactApplied > 0 && Math.abs(exactApplied - safeDesired) <= 1 / zoom + 0.01
+        ? Math.round(exactApplied * 1000) / 1000
+        : safeDesired;
+
+    let sidebarYield = 0;
+    let sidebarPx = 0;
+    if (sidebarExpanded) {
+      const safeBaseSidebar = Math.max(0, Math.round(baseSidebarPx));
+      sidebarYield = Math.min(shortfall, Math.max(0, safeBaseSidebar - MIN_SIDEBAR_EXT_PX));
+      sidebarPx = Math.max(0, safeBaseSidebar - sidebarYield);
+    }
+    const insetYield = Math.max(0, shortfall - sidebarYield);
+    const insetPx = Math.max(0, Math.round((effectiveBaseH + exactApplied - sidebarPx - bpPx) * 1000) / 1000);
+
+    return {
+      baseHeight: effectiveBaseH,
+      desiredBpPx: safeDesired,
+      appliedDelta: safeApplied,
+      shortfall,
+      sidebarYield,
+      insetYield,
+      sidebarPx,
+      bpPx,
+      insetPx,
+    };
+  }
+
+  if (typeof globalThis === "object" && typeof globalThis.__t3pExport === "function") {
+    globalThis.__t3pExport({
+      normalizeZoomFactor,
+      cssPxToDip,
+      dipToCssPx,
+      clampBpExtPx,
+      computeInitialBottomExtMetrics,
+      computeBottomExtensionLayout,
+    });
+  }
+
   const applyH = () => {
     html().style.setProperty("--t3p-h", String(clampH(state.h)));
     html().style.setProperty("--t3p-bp-h", String(clampBpH(state.bpH)));
@@ -252,6 +331,44 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
   width: 56px; background: var(--info, #c6613f);
 }
 
+/* Bottom-panel window extension mode: freeze top sidebar & bottom panel in px */
+html[data-t3p="top"][data-t3p-bp-ext] [data-slot="sidebar-wrapper"] > [data-slot="sidebar"] {
+  height: var(--t3p-sidebar-px);
+}
+html[data-t3p="top"][data-t3p-bp-ext] [data-slot="sidebar-wrapper"] > [data-slot="sidebar"][data-state="collapsed"] {
+  height: 0px;
+}
+html[data-t3p="top"][data-t3p-bp-ext] [data-slot="sidebar-wrapper"] > [data-slot="sidebar"] [data-slot="sidebar-container"] {
+  height: var(--t3p-sidebar-px);
+  top: 0;
+}
+html[data-t3p="top"][data-t3p-bp-ext] [data-slot="sidebar-wrapper"] > [data-slot="sidebar"][data-state="collapsed"] [data-slot="sidebar-container"] {
+  height: 0px;
+  top: 0;
+}
+html[data-t3p="top"][data-t3p-bp-ext][data-t3p-open] [data-t3p-part="nav"] {
+  top: calc(var(--t3p-sidebar-px) - 44px);
+}
+html[data-t3p="top"][data-t3p-bp-ext][data-t3p-open]:has([data-slot="sidebar"][data-state="collapsed"]) [data-t3p-part="nav"] {
+  top: -44px;
+}
+html[data-t3p="top"][data-t3p-bp-ext][data-t3p-open]:has([data-slot="sidebar"][data-state="expanded"]) [data-sidebar-control] {
+  top: calc(var(--t3p-sidebar-px) - 44px);
+}
+html[data-t3p="top"][data-t3p-bp-ext] #t3p-divider {
+  top: calc(var(--t3p-sidebar-px) - 5px);
+}
+html[data-t3p="top"][data-t3p-bp-ext] [data-preview-panel-mode="inline"]:not([data-workspace-unavailable="true"])[data-preview-panel-maximized="false"] {
+  height: var(--t3p-bp-px) !important;
+}
+html[data-t3p="top"][data-t3p-bp-ext][data-t3p-sheet-open] [data-slot="sidebar-inset"] {
+  padding-bottom: var(--t3p-bp-px) !important;
+}
+html[data-t3p="top"][data-t3p-bp-ext][data-t3p-sheet-open] [data-slot="sheet-viewport"]:not([hidden]):has([data-preview-panel-mode="sheet"]) {
+  height: var(--t3p-bp-px) !important;
+  max-height: none !important;
+}
+
 /* Composer bottom telemetry strip (cache hit + context ring + quota rings, color-coded, left of branch) */
 .t3p-tel-host {
   display: flex; align-items: center; justify-content: flex-end; gap: 6px;
@@ -451,6 +568,202 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
   let telOpenKind = null;
   let lastTelSig = "";
   let lastTelData = null;
+  let disposed = false;
+  let rafId = 0;
+
+  const bpExt = {
+    active: false,
+    suppressed: false,
+    needsReset: false,
+    resetInFlight: false,
+    resetId: 0,
+    baseWinH: 0,
+    baseHeight: 0,
+    baseSidebarPx: 0,
+    baseInsetH: 0,
+    entrySidebarExpanded: false,
+    desiredBpPx: 0,
+    appliedDesiredBpPx: 0,
+    appliedDelta: 0,
+    lastSentDip: null,
+    lastSidebarExpanded: null,
+    token: 0,
+    dragRafId: 0,
+  };
+
+  function getBottomExtensionBridge() {
+    const bridge = window.desktopBridge;
+    return typeof bridge?.setWindowBottomExtension === "function" ? bridge : null;
+  }
+
+  function getZoomFactor() {
+    try {
+      return normalizeZoomFactor(window.desktopBridge?.getWindowZoomFactor?.());
+    } catch {
+      return 1;
+    }
+  }
+
+  function isSidebarExpanded() {
+    const sidebar = document.querySelector('[data-slot="sidebar-wrapper"] > [data-slot="sidebar"]');
+    return sidebar ? sidebar.getAttribute("data-state") !== "collapsed" : false;
+  }
+
+  function clearBottomExtensionDom() {
+    setAttr("data-t3p-bp-ext", null);
+    html().style.removeProperty("--t3p-sidebar-px");
+    html().style.removeProperty("--t3p-bp-px");
+  }
+
+  function applyBottomExtensionLayout({ relayoutThreads = true } = {}) {
+    if (disposed || !bpExt.active) return null;
+    const sidebarExpanded = isSidebarExpanded();
+    const layout = computeBottomExtensionLayout({
+      desiredBpPx: bpExt.appliedDesiredBpPx,
+      appliedDelta: bpExt.appliedDelta,
+      baseHeight: bpExt.baseHeight || bpExt.baseWinH,
+      baseWinH: bpExt.baseWinH,
+      baseSidebarPx: bpExt.baseSidebarPx,
+      sidebarExpanded,
+    });
+    const root = html();
+    const prevSidebarPx = root.style.getPropertyValue("--t3p-sidebar-px");
+    const nextSidebarPx = `${layout.sidebarPx}px`;
+    const nextBpPx = `${layout.bpPx}px`;
+    setVar(root, "--t3p-sidebar-px", nextSidebarPx);
+    setVar(root, "--t3p-bp-px", nextBpPx);
+    setAttr("data-t3p-bp-ext", "");
+    const sidebarChanged = prevSidebarPx !== nextSidebarPx || bpExt.lastSidebarExpanded !== sidebarExpanded;
+    bpExt.lastSidebarExpanded = sidebarExpanded;
+    if (relayoutThreads && sidebarChanged && root.hasAttribute("data-t3p-open")) {
+      placeThreads();
+    }
+    return layout;
+  }
+
+  function sendBottomExtensionReset() {
+    if (!bpExt.needsReset || bpExt.resetInFlight) return;
+    const bridge = getBottomExtensionBridge();
+    if (!bridge) return;
+    const resetId = ++bpExt.resetId;
+    const sentAtToken = bpExt.token;
+    bpExt.lastSentDip = 0;
+    bpExt.resetInFlight = true;
+    let promise;
+    try {
+      promise = Promise.resolve(bridge.setWindowBottomExtension(0));
+    } catch (err) {
+      promise = Promise.reject(err);
+    }
+    promise.then(
+      () => {
+        if (resetId === bpExt.resetId) bpExt.resetInFlight = false;
+        if (sentAtToken === bpExt.token && !bpExt.active) bpExt.needsReset = false;
+      },
+      () => {
+        if (resetId === bpExt.resetId) bpExt.resetInFlight = false;
+      },
+    );
+  }
+
+  function exitBottomExtension({ notifyBridge = true } = {}) {
+    if (bpExt.dragRafId) {
+      cancelAnimationFrame(bpExt.dragRafId);
+      bpExt.dragRafId = 0;
+    }
+    const wasActive = bpExt.active;
+    bpExt.active = false;
+    bpExt.baseWinH = 0;
+    bpExt.baseHeight = 0;
+    bpExt.baseSidebarPx = 0;
+    bpExt.baseInsetH = 0;
+    bpExt.entrySidebarExpanded = false;
+    bpExt.desiredBpPx = 0;
+    bpExt.appliedDesiredBpPx = 0;
+    bpExt.appliedDelta = 0;
+    bpExt.lastSentDip = null;
+    bpExt.lastSidebarExpanded = null;
+    if (wasActive) bpExt.token++;
+    clearBottomExtensionDom();
+    if (notifyBridge && bpExt.needsReset) {
+      sendBottomExtensionReset();
+    }
+    return wasActive;
+  }
+
+  function requestBottomExtension(targetPx, { force = false, isInitial = false } = {}) {
+    if (disposed) return Promise.resolve(null);
+    const bridge = getBottomExtensionBridge();
+    if (!bridge || !bpExt.active) return Promise.resolve(null);
+    const nextPx = clampBpExtPx(targetPx, bpExt.baseWinH, bpExt.baseInsetH);
+    const zoom = getZoomFactor();
+    const extraDip = cssPxToDip(nextPx, zoom);
+    bpExt.desiredBpPx = nextPx;
+    if (!force && bpExt.lastSentDip === extraDip) {
+      return Promise.resolve(null);
+    }
+    const reqToken = ++bpExt.token;
+    bpExt.lastSentDip = extraDip;
+    if (extraDip > 0) {
+      bpExt.needsReset = true;
+      bpExt.resetInFlight = false;
+    }
+    let promise;
+    try {
+      promise = Promise.resolve(bridge.setWindowBottomExtension(extraDip));
+    } catch (err) {
+      promise = Promise.reject(err);
+    }
+    return promise.then(
+      (res) => {
+        if (disposed || !bpExt.active || reqToken !== bpExt.token) return null;
+        const resZoom = getZoomFactor();
+        const appliedDeltaCss = Number.isFinite(res?.appliedDelta) ? res.appliedDelta / resZoom : 0;
+        const hasBaseHeight = Number.isFinite(res?.baseHeight) && res.baseHeight > 0;
+        const baseHeightCss = hasBaseHeight ? dipToCssPx(res.baseHeight, resZoom) : bpExt.baseWinH;
+        const prevBaseWinH = bpExt.baseWinH;
+        let recalibrated = false;
+        if (hasBaseHeight && baseHeightCss > 0 && baseHeightCss !== prevBaseWinH) {
+          bpExt.baseWinH = baseHeightCss;
+          if (Math.abs(baseHeightCss - prevBaseWinH) > 1) {
+            recalibrated = true;
+            bpExt.baseSidebarPx = Math.round((baseHeightCss * clampH(state.h)) / 100);
+            bpExt.baseInsetH = Math.max(
+              1,
+              baseHeightCss - (bpExt.entrySidebarExpanded ? bpExt.baseSidebarPx : 0),
+            );
+          }
+        }
+        bpExt.appliedDesiredBpPx = nextPx;
+        bpExt.appliedDelta = appliedDeltaCss;
+        bpExt.baseHeight = baseHeightCss;
+        applyBottomExtensionLayout({ relayoutThreads: true });
+        syncBottomPanelGeometry();
+        if (isInitial && recalibrated) {
+          const calibratedDesired = clampBpExtPx(
+            (bpExt.baseInsetH * clampBpH(state.bpH)) / 100,
+            bpExt.baseWinH,
+            bpExt.baseInsetH,
+          );
+          if (calibratedDesired !== nextPx) {
+            requestBottomExtension(calibratedDesired);
+          }
+        }
+        return res;
+      },
+      () => {
+        if (reqToken === bpExt.token) {
+          bpExt.suppressed = true;
+          const wasActive = exitBottomExtension({ notifyBridge: true });
+          if (!disposed) {
+            if (wasActive && html().hasAttribute("data-t3p-open")) placeThreads();
+            syncBottomPanelGeometry();
+          }
+        }
+        return null;
+      },
+    );
+  }
 
   function ensureStyle() {
     if (style?.isConnected) return;
@@ -507,15 +820,49 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
     divider.setAttribute("aria-orientation", "horizontal");
     divider.title = "拖动调整边栏高度，双击恢复默认";
     divider.addEventListener("pointerdown", (e) => {
-      startRowDrag(divider, e, (ev) => {
-        state.h = clampH((ev.clientY / window.innerHeight) * 100);
-        applyH();
-      });
+      const startY = e.clientY;
+      const startBaseSidebarPx = bpExt.active ? bpExt.baseSidebarPx : 0;
+      startRowDrag(
+        divider,
+        e,
+        (ev) => {
+          if (bpExt.active) {
+            const safeBaseWinH = Math.max(1, bpExt.baseWinH);
+            const minBase = Math.round((safeBaseWinH * MIN_H) / 100);
+            const maxBase = Math.round((safeBaseWinH * MAX_H) / 100);
+            const nextBase = Math.min(
+              maxBase,
+              Math.max(minBase, Math.round(startBaseSidebarPx + (ev.clientY - startY))),
+            );
+            bpExt.baseSidebarPx = nextBase;
+            bpExt.baseInsetH = Math.max(1, safeBaseWinH - (isSidebarExpanded() ? nextBase : 0));
+            state.h = clampH((nextBase / safeBaseWinH) * 100);
+            applyH();
+            applyBottomExtensionLayout({ relayoutThreads: true });
+            syncBottomPanelGeometry();
+            return;
+          }
+          state.h = clampH((ev.clientY / window.innerHeight) * 100);
+          applyH();
+        },
+        () => {
+          if (bpExt.active) {
+            applyBottomExtensionLayout({ relayoutThreads: true });
+            syncBottomPanelGeometry();
+          }
+        },
+      );
     });
     divider.addEventListener("dblclick", () => {
       state.h = DEFAULT_H;
       applyH();
       save();
+      if (bpExt.active) {
+        bpExt.baseSidebarPx = Math.round((bpExt.baseWinH * clampH(state.h)) / 100);
+        bpExt.baseInsetH = Math.max(1, bpExt.baseWinH - (isSidebarExpanded() ? bpExt.baseSidebarPx : 0));
+        applyBottomExtensionLayout({ relayoutThreads: true });
+        syncBottomPanelGeometry();
+      }
     });
     document.body.appendChild(divider);
   }
@@ -530,6 +877,50 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
     bpDivider.addEventListener("pointerdown", (e) => {
       const panel = findActiveBottomPanel();
       if (!panel) return;
+      if (bpExt.active) {
+        const startY = e.clientY;
+        const startDesiredBpPx = bpExt.desiredBpPx;
+        let dragMoved = false;
+        const scheduleDragSync = () => {
+          if (disposed || bpExt.dragRafId) return;
+          bpExt.dragRafId = requestAnimationFrame(() => {
+            bpExt.dragRafId = 0;
+            if (disposed || !bpExt.active) return;
+            requestBottomExtension(bpExt.desiredBpPx);
+          });
+        };
+        startRowDrag(
+          bpDivider,
+          e,
+          (ev) => {
+            if (disposed || !bpExt.active) return;
+            dragMoved = true;
+            const nextDesired = clampBpExtPx(
+              startDesiredBpPx + (startY - ev.clientY),
+              bpExt.baseWinH,
+              bpExt.baseInsetH,
+            );
+            bpExt.desiredBpPx = nextDesired;
+            state.bpH = clampBpH((nextDesired / Math.max(1, bpExt.baseInsetH)) * 100);
+            applyH();
+            scheduleDragSync();
+          },
+          () => {
+            if (bpExt.dragRafId) {
+              cancelAnimationFrame(bpExt.dragRafId);
+              bpExt.dragRafId = 0;
+            }
+            if (!disposed && bpExt.active) {
+              const targetDip = cssPxToDip(bpExt.desiredBpPx, getZoomFactor());
+              requestBottomExtension(bpExt.desiredBpPx, {
+                force: dragMoved || bpExt.lastSentDip !== targetDip,
+              });
+            }
+            if (!disposed) syncBottomPanelGeometry();
+          },
+        );
+        return;
+      }
       const isSheet = panel.getAttribute("data-preview-panel-mode") === "sheet";
       const containerRect = isSheet
         ? { top: 0, bottom: window.innerHeight, height: window.innerHeight }
@@ -550,7 +941,16 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
       state.bpH = DEFAULT_BP_H;
       applyH();
       save();
-      syncBottomPanel();
+      if (bpExt.active) {
+        const nextDesired = clampBpExtPx(
+          (bpExt.baseInsetH * clampBpH(state.bpH)) / 100,
+          bpExt.baseWinH,
+          bpExt.baseInsetH,
+        );
+        requestBottomExtension(nextDesired, { force: true });
+      } else {
+        syncBottomPanel();
+      }
     });
     document.body.appendChild(bpDivider);
   }
@@ -561,7 +961,9 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
       '[data-preview-panel-mode="inline"]:not([data-workspace-unavailable="true"])[data-preview-panel-maximized="false"]',
     );
     if (inline && inline.getBoundingClientRect().height > 20) return inline;
-    const sheet = document.querySelector('[data-preview-panel-mode="sheet"]');
+    const sheet = document.querySelector(
+      '[data-preview-panel-mode="sheet"]:not([data-preview-panel-maximized="true"])',
+    );
     if (sheet) {
       const pop = sheet.closest('[data-slot="sheet-popup"]');
       const open = pop ? pop.hasAttribute("data-open") : sheet.getBoundingClientRect().height > 20;
@@ -570,9 +972,8 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
     return null;
   }
 
-  function syncBottomPanel() {
+  function syncBottomPanelGeometry(panel = findActiveBottomPanel()) {
     ensureBpDivider();
-    const panel = findActiveBottomPanel();
     const isSheet = panel?.getAttribute("data-preview-panel-mode") === "sheet";
     setAttr("data-t3p-sheet-open", isSheet ? "" : null);
     const header = document.querySelector("[data-chat-header]");
@@ -589,6 +990,45 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
       bpDivider.removeAttribute("data-dragging");
       document.body.removeAttribute("data-t3p-resizing");
     }
+  }
+
+  function syncBottomPanel({ relayoutThreads = true } = {}) {
+    if (disposed) return;
+    const panel = findActiveBottomPanel();
+    if (!panel) bpExt.suppressed = false;
+    const canExtend = !!panel && !!getBottomExtensionBridge() && !bpExt.suppressed;
+    if (canExtend) {
+      if (!bpExt.active) {
+        const sidebarExpanded = isSidebarExpanded();
+        const init = computeInitialBottomExtMetrics({
+          baseWinH: window.innerHeight,
+          sidebarHPercent: state.h,
+          bpHPercent: state.bpH,
+          sidebarExpanded,
+        });
+        bpExt.active = true;
+        bpExt.baseWinH = init.baseWinH;
+        bpExt.baseHeight = init.baseWinH;
+        bpExt.baseSidebarPx = init.baseSidebarPx;
+        bpExt.baseInsetH = init.baseInsetH;
+        bpExt.entrySidebarExpanded = sidebarExpanded;
+        bpExt.desiredBpPx = init.desiredBpPx;
+        bpExt.appliedDesiredBpPx = init.desiredBpPx;
+        bpExt.appliedDelta = init.desiredBpPx;
+        bpExt.lastSidebarExpanded = sidebarExpanded;
+        applyBottomExtensionLayout({ relayoutThreads });
+        requestBottomExtension(init.desiredBpPx, { isInitial: true });
+      } else {
+        applyBottomExtensionLayout({ relayoutThreads });
+      }
+    } else {
+      const notifyBridge = !panel || !bpExt.suppressed;
+      const wasActive = exitBottomExtension({ notifyBridge });
+      if (wasActive && relayoutThreads && html().hasAttribute("data-t3p-open")) {
+        placeThreads();
+      }
+    }
+    syncBottomPanelGeometry(panel);
   }
 
   /* ==================== Composer bottom telemetry (cache + context ring + quota rings) ==================== */
@@ -1845,14 +2285,15 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
   }
 
   function sync() {
-    if (!document.body) return;
+    if (disposed || !document.body) return;
     ensureStyle();
     const wrapper = document.querySelector('[data-slot="sidebar-wrapper"]');
-    const portrait = window.innerHeight > window.innerWidth && window.innerWidth >= MIN_WIDTH;
+    const effectiveH = bpExt.active ? Math.min(bpExt.baseWinH, window.innerHeight) : window.innerHeight;
+    const portrait = effectiveH > window.innerWidth && window.innerWidth >= MIN_WIDTH;
     if (!wrapper || !portrait) {
       setAttr("data-t3p", null);
       setAttr("data-t3p-open", null);
-      syncBottomPanel();
+      syncBottomPanel({ relayoutThreads: false });
       syncTelemetry();
       syncExternalHtml();
       return;
@@ -1873,18 +2314,20 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
 
     const open = mode === "top" && markParts(container.querySelector('[data-slot="sidebar-inner"]') || container);
     setAttr("data-t3p-open", open ? "" : null);
+    syncBottomPanel({ relayoutThreads: false });
     if (open) placeThreads();
-    syncBottomPanel();
     syncTelemetry();
     syncExternalHtml();
   }
 
   let queued = false;
   function schedule() {
-    if (queued) return;
+    if (disposed || queued) return;
     queued = true;
-    requestAnimationFrame(() => {
+    rafId = requestAnimationFrame(() => {
+      rafId = 0;
       queued = false;
+      if (disposed) return;
       sync();
     });
   }
@@ -1903,15 +2346,31 @@ html[data-t3p="top"][data-t3p-sheet-open] [data-preview-panel-mode="sheet"] [dat
       attributes: true,
       attributeFilter: ["data-workspace-unavailable", "data-preview-panel-maximized", "data-state", "data-open", "src"],
     });
-    window.addEventListener("resize", schedule);
-    mq.addEventListener("change", schedule);
-    telTimer = setInterval(() => {
-      if (!document.hidden) syncTelemetry();
-    }, 2000);
-    document.__t3pCleanup = () => {
+    const stopRuntime = () => {
+      disposed = true;
+      queued = false;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
       mo?.disconnect();
       clearInterval(telTimer);
+    };
+    const onBeforeUnload = () => {
+      stopRuntime();
+      exitBottomExtension();
+    };
+    window.addEventListener("resize", schedule);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    mq.addEventListener("change", schedule);
+    telTimer = setInterval(() => {
+      if (!disposed && !document.hidden) syncTelemetry();
+    }, 2000);
+    document.__t3pCleanup = () => {
+      stopRuntime();
+      exitBottomExtension();
       window.removeEventListener("resize", schedule);
+      window.removeEventListener("beforeunload", onBeforeUnload);
       mq.removeEventListener("change", schedule);
       [style, divider, bpDivider, btnWrap, telBar, telPop, telHostFallback].forEach((el) => el?.remove());
       for (const el of bars.values()) el.remove();
