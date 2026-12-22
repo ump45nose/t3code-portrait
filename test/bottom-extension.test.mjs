@@ -1866,3 +1866,75 @@ test("regression: 80% zoom at 960px compensates subpixel DIP->CSS rounding so in
     h.cleanup();
   }
 });
+
+test("anti-flash: holds panel hidden in pending state until window finishes growing, then reveals on resize", async () => {
+  const d = makeDeferred();
+  const h = createHarness({
+    width: 900,
+    height: 1000,
+    panelMode: "inline",
+    bridge: () => d.promise,
+  });
+  try {
+    // Before IPC resolves, extension is pending so panel must not squeeze chat for a frame
+    assert.equal(h.htmlEl.hasAttribute("data-t3p-bp-ext"), true);
+    assert.equal(h.htmlEl.hasAttribute("data-t3p-bp-pending"), true);
+    assert.equal(h.doc.querySelector("#t3p-bp-divider").hasAttribute("data-on"), false);
+
+    // IPC resolves BEFORE Electron fires resize (win.innerHeight still 1000): stay pending
+    d.resolve({ appliedDelta: 273, availableBelow: 500, baseHeight: 1000, height: 1273 });
+    await h.flushMicrotasks();
+    assert.equal(h.htmlEl.hasAttribute("data-t3p-bp-pending"), true);
+
+    // Once resize arrives with the grown height (1273), reveal immediately on the same frame
+    h.triggerResize(900, 1273, { flush: false });
+    assert.equal(h.htmlEl.hasAttribute("data-t3p-bp-pending"), false);
+    assert.equal(h.doc.querySelector("#t3p-bp-divider").hasAttribute("data-on"), true);
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-bp-px"), "273px");
+  } finally {
+    h.cleanup();
+  }
+});
+
+test("anti-flash: closing holds closing-pad until window finishes shrinking so chat never drops for a frame", async () => {
+  let resetDeferred = null;
+  const h = createHarness({
+    width: 900,
+    height: 1000,
+    panelMode: "inline",
+    bridge: (extra, win) => {
+      if (extra > 0) {
+        win.innerHeight = 1000 + extra;
+        return Promise.resolve({
+          appliedDelta: extra,
+          availableBelow: 500,
+          baseHeight: 1000,
+          height: 1000 + extra,
+        });
+      }
+      resetDeferred = makeDeferred();
+      return resetDeferred.promise;
+    },
+  });
+  try {
+    await h.flushMicrotasks();
+    assert.equal(h.win.innerHeight, 1273);
+    assert.equal(h.htmlEl.hasAttribute("data-t3p-bp-pending"), false);
+
+    // Close panel while window is still 1273 -> MutationObserver synchronously locks closing-pad
+    h.inlinePanel.setAttribute("data-workspace-unavailable", "true");
+    h.triggerMutation({ flush: false });
+    assert.equal(h.htmlEl.hasAttribute("data-t3p-bp-closing"), true);
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-closing-pad"), "273px");
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-sidebar-px"), "350px");
+
+    // Once Electron shrinks the window back to 1000, closing guard clears cleanly
+    h.triggerResize(900, 1000, { flush: false });
+    assert.equal(h.htmlEl.hasAttribute("data-t3p-bp-closing"), false);
+    assert.equal(h.htmlEl.style.getPropertyValue("--t3p-closing-pad"), "");
+    resetDeferred.resolve({ appliedDelta: 0, availableBelow: 500, baseHeight: 1000, height: 1000 });
+    await h.flushMicrotasks();
+  } finally {
+    h.cleanup();
+  }
+});
