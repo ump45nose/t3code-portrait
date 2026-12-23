@@ -20,12 +20,25 @@ start_injector() {
   nohup "$NODE" "$INJECTOR" --port "$PORT" >>"$LOG" 2>&1 &
 }
 stop_standalone_t3_serve() {
-  local pids
-  pids=$(pgrep -f -- "$HOME/.t3/runtime/versions/.*/t3 serve" 2>/dev/null || true)
+  local pids pid alive
+  pids=$(ps -axo pid=,ppid=,args= | awk -v cli="$HOME/.t3/runtime/versions/" '
+    {
+      pid = $1; ppid = $2
+      sub(/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+/, "")
+      if ((index($0, cli) > 0 && index($0, "/t3 serve") > 0) ||
+          (ppid == 1 && index($0, "apps/server/dist/bin.mjs") > 0)) {
+        print pid
+      }
+    }
+  ' 2>/dev/null || true)
   [ -n "$pids" ] || return 0
   kill $pids 2>/dev/null || true
-  for _ in $(seq 1 20); do
-    pgrep -fq -- "$HOME/.t3/runtime/versions/.*/t3 serve" || return 0
+  for _ in $(seq 1 50); do
+    alive=0
+    for pid in $pids; do
+      kill -0 "$pid" 2>/dev/null && alive=1 && break
+    done
+    [ "$alive" -eq 0 ] && return 0
     sleep 0.1
   done
   kill -9 $pids 2>/dev/null || true

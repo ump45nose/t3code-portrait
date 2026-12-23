@@ -29,8 +29,8 @@ func runCapture(_ path: String, _ args: [String]) -> (Int32, String) {
     proc.standardError = FileHandle.nullDevice
     do {
         try proc.run()
-        proc.waitUntilExit()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
         return (proc.terminationStatus, String(data: data, encoding: .utf8) ?? "")
     } catch {
         return (-1, "")
@@ -70,23 +70,51 @@ func startInjector() {
     }
 }
 
+func findStaleT3ServePids() -> [pid_t] {
+    let cliPrefix = "\(NSHomeDirectory())/.t3/runtime/versions/"
+    let runningAppPids = Set(
+        NSWorkspace.shared.runningApplications
+            .filter { $0.bundleIdentifier == targetBundleId }
+            .map { $0.processIdentifier }
+    )
+    let (_, out) = runCapture("/bin/ps", ["-axo", "pid=,ppid=,args="])
+    var pids: [pid_t] = []
+    for rawLine in out.split(separator: "\n") {
+        let line = rawLine.trimmingCharacters(in: .whitespaces)
+        guard !line.isEmpty else { continue }
+        let parts = line.split(maxSplits: 2, omittingEmptySubsequences: true, whereSeparator: \.isWhitespace)
+        guard parts.count == 3,
+              let pid = Int32(parts[0]),
+              let ppid = Int32(parts[1]) else { continue }
+        let args = String(parts[2])
+        let isCliServe = args.contains(cliPrefix) && args.contains("/t3 serve")
+        let isOrphanEmbeddedServe = args.contains("apps/server/dist/bin.mjs")
+            && (ppid == 1 || !runningAppPids.contains(ppid))
+        if isCliServe || isOrphanEmbeddedServe {
+            pids.append(pid)
+        }
+    }
+    return pids
+}
+
 func stopStandaloneT3Serve() {
-    let pattern = "\(NSHomeDirectory())/.t3/runtime/versions/.*/t3 serve"
-    let (_, out) = runCapture("/usr/bin/pgrep", ["-f", "--", pattern])
-    let pids = out.split(whereSeparator: \.isWhitespace).compactMap { Int32($0) }
+    let pids = findStaleT3ServePids()
     guard !pids.isEmpty else { return }
-    log("stopping standalone t3 serve (pids: \(pids.map(String.init).joined(separator: ", ")))")
+    log("stopping stale t3 serve (pids: \(pids.map(String.init).joined(separator: ", ")))")
     for pid in pids { kill(pid, SIGTERM) }
     for _ in 0..<50 {
-        let (st, _) = runCapture("/usr/bin/pgrep", ["-fq", "--", pattern])
-        if st != 0 {
-            log("standalone t3 serve exited cleanly")
+        let stillAlive = pids.filter { kill($0, 0) == 0 }
+        if stillAlive.isEmpty {
+            log("stale t3 serve exited cleanly")
             return
         }
         Thread.sleep(forTimeInterval: 0.1)
     }
-    log("standalone t3 serve did not exit in 5s; sending SIGKILL")
-    for pid in pids { kill(pid, SIGKILL) }
+    let stillAlive = pids.filter { kill($0, 0) == 0 }
+    if !stillAlive.isEmpty {
+        log("stale t3 serve did not exit in 5s; sending SIGKILL (pids: \(stillAlive.map(String.init).joined(separator: ", ")))")
+        for pid in stillAlive { kill(pid, SIGKILL) }
+    }
 }
 
 func relaunchWithDebugPort(_ app: NSRunningApplication) {
